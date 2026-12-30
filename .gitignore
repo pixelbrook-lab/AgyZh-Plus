@@ -1,7 +1,13 @@
 *.jks
 *.keystore
+*.p12
+*.7z
+*.dpapi
 *.apk
+*.idsig
 build/
+dist/
 out/
+.gradle/
 .DS_Store
 Thumbs.db

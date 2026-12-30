@@ -7,12 +7,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 跨进程共享配置模型（设置页通过 MODE_WORLD_READABLE 写入，Hook 进程通过 XSharedPreferences 读取）。
+ * 跨进程共享配置模型（设置页与目标进程通过 libxposed RemotePreferences 实时热同步）。
  */
 public final class Prefs {
-    public static final String MODULE_PKG = "io.github.liuzhaoyu0409_cell.agyzh";
+    public static final String MODULE_PKG = "io.github.pixelbrooklab.agyzhplus";
     public static final String PREFS_NAME = "agyzh_prefs";
-    public static final String VERSION_NAME = "1.3.0";
+    public static final String VERSION_NAME = "1.4.0";
 
     public static final String ENGINE_GOOGLE = "google";
     public static final String ENGINE_EDGE = "edge";
@@ -35,6 +35,12 @@ public final class Prefs {
     public static final String KEY_MIN_LENGTH = "min_length";
     public static final String KEY_CUSTOM_DICT = "custom_dict";
     public static final String KEY_CACHE_VERSION = "cache_version";
+
+    // Plus 气泡增强配置
+    public static final String KEY_BUBBLE_KEEPALIVE = "bubble_keepalive";
+    public static final String KEY_BUBBLE_KEEPALIVE_ALL_APPS = "bubble_keepalive_all_apps";
+    public static final String KEY_BUBBLE_INLINE_FILES = "bubble_inline_files";
+    public static final String KEY_BUBBLE_INLINE_DIFF = "bubble_inline_diff";
 
     public static final String DEFAULT_OPENAI_URL = "https://api.openai.com/v1/chat/completions";
     public static final String DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
@@ -63,6 +69,12 @@ public final class Prefs {
         public String customDict = "";
         public long cacheVersion = 1L;
 
+        // Plus 气泡增强配置（默认全部开启，全局通用防白屏）
+        public boolean bubbleKeepAlive = true;
+        public boolean bubbleKeepAliveAllApps = true;
+        public boolean bubbleInlineFiles = true;
+        public boolean bubbleInlineDiff = true;
+
         public String engineSignature() {
             return engine + "|" + apiUrl + "|" + apiModel + "|" + apiPrompt + "|" + (apiKey == null ? 0 : apiKey.hashCode());
         }
@@ -88,6 +100,11 @@ public final class Prefs {
             c.minLength = ml;
             c.customDict = safeStr(sp.getString(KEY_CUSTOM_DICT, ""), "");
             c.cacheVersion = sp.getLong(KEY_CACHE_VERSION, 1L);
+
+            c.bubbleKeepAlive = sp.getBoolean(KEY_BUBBLE_KEEPALIVE, true);
+            c.bubbleKeepAliveAllApps = sp.getBoolean(KEY_BUBBLE_KEEPALIVE_ALL_APPS, true);
+            c.bubbleInlineFiles = sp.getBoolean(KEY_BUBBLE_INLINE_FILES, true);
+            c.bubbleInlineDiff = sp.getBoolean(KEY_BUBBLE_INLINE_DIFF, true);
         } catch (Throwable ignored) {}
         return c;
     }
@@ -108,19 +125,17 @@ public final class Prefs {
                 .putInt(KEY_MIN_LENGTH, c.minLength)
                 .putString(KEY_CUSTOM_DICT, c.customDict)
                 .putLong(KEY_CACHE_VERSION, c.cacheVersion)
+                .putBoolean(KEY_BUBBLE_KEEPALIVE, c.bubbleKeepAlive)
+                .putBoolean(KEY_BUBBLE_KEEPALIVE_ALL_APPS, c.bubbleKeepAliveAllApps)
+                .putBoolean(KEY_BUBBLE_INLINE_FILES, c.bubbleInlineFiles)
+                .putBoolean(KEY_BUBBLE_INLINE_DIFF, c.bubbleInlineDiff)
                 .apply();
     }
 
-    /**
-     * 打开本地私有备份存储（用于模块尚未绑定 XposedService 时的预览与暂存，不再使用已废弃的 MODE_WORLD_READABLE）。
-     */
     public static SharedPreferences openLocalPrefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
-    /**
-     * 解析用户自定义词条（每行一条 `原文=译文`，支持 `#` 注释）。
-     */
     public static Map<String, String> parseCustomDict(String raw) {
         Map<String, String> map = new LinkedHashMap<>();
         if (raw == null || raw.trim().isEmpty()) return map;

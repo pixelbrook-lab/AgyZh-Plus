@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="module_description">Google Antigravity 安卓端全界面中文汉化（内置 1420+ 官方词典、4 大免费翻译源、国内大模型 API 预设与可视化设置页）</string>
+    <string name="module_description">Google Antigravity 安卓端一站式增强模块（基于 AgyZh Fork）：全界面中文汉化与实时机翻、通知气泡防白屏与防强停销毁（默认全局生效，可切仅 Antigravity），以及气泡内原地打开官方文件夹、文件预览转发与代码 Diff 页</string>
 </resources>

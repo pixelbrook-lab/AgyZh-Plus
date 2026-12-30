@@ -29,23 +29,35 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.agy.zh.bubble.BubbleInlinePagesHook;
+import com.agy.zh.bubble.BubbleKeepAliveHook;
+
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface;
 
 /**
- * 现代 libxposed API 101/102 模块入口（无 legacy 废弃接口，使用官方 RemotePreferences 实时同步配置）。
+ * 现代 libxposed API 101/102 双进程融合模块入口：
+ * - com.android.systemui：仅挂载通知气泡防白屏与防强停引擎（零词典/翻译加载，零多余内存开销）
+ * - com.google.android.apps.antigravity：挂载全界面中文汉化 + 气泡内原地文件/文件夹/Diff 叠层引擎
  */
 public final class AgyZhModule extends XposedModule {
     private static final String TARGET_PKG = "com.google.android.apps.antigravity";
+    private static final String SYSTEMUI_PKG = BubbleKeepAliveHook.SYSTEMUI_PKG;
 
     private final Translator translator = new Translator();
+    private final BubbleKeepAliveHook bubbleKeepAliveHook = new BubbleKeepAliveHook();
+    private final BubbleInlinePagesHook bubbleInlinePagesHook = new BubbleInlinePagesHook();
     private final AtomicBoolean hooked = new AtomicBoolean(false);
+    private final AtomicBoolean systemUiHooked = new AtomicBoolean(false);
     private final AtomicBoolean appInited = new AtomicBoolean(false);
     private final AtomicBoolean refreshPending = new AtomicBoolean(false);
     private volatile WeakReference<Activity> currentActivityRef = new WeakReference<>(null);
     private volatile Handler mainHandler;
     private volatile SharedPreferences remotePrefs;
     private volatile File cachedExtDir;
+    private volatile ClassLoader appClassLoader;
+    private volatile boolean isSystemUiProcess = false;
+    private volatile String lastAppliedConfigFingerprint = null;
     private final Map<TextView, String> pendingTextViews =
             Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -63,12 +75,22 @@ public final class AgyZhModule extends XposedModule {
 
     @Override
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
-        if (!TARGET_PKG.equals(param.getPackageName())) return;
+        String pkg = param.getPackageName();
+        if (SYSTEMUI_PKG.equals(pkg)) {
+            if (!systemUiHooked.compareAndSet(false, true)) return;
+            isSystemUiProcess = true;
+            Log.attach(this);
+            initRemotePrefs();
+            bubbleKeepAliveHook.install(this, param.getClassLoader());
+            return;
+        }
+        if (!TARGET_PKG.equals(pkg)) return;
         if (!hooked.compareAndSet(false, true)) return;
 
+        appClassLoader = param.getClassLoader();
         Log.attach(this);
         Log.i("注入 v" + Prefs.VERSION_NAME + "（libxposed API " + getApiVersion()
-                + " · " + getFrameworkName() + "）-> " + param.getPackageName());
+                + " · " + getFrameworkName() + "）-> " + pkg);
 
         try {
             String moduleApk = getModuleApplicationInfo().sourceDir;
@@ -109,12 +131,32 @@ public final class AgyZhModule extends XposedModule {
         try {
             if (!sp.getAll().isEmpty()) {
                 Prefs.Config cfg = Prefs.fromSharedPreferences(sp);
+                if (isSystemUiProcess) {
+                    String fp = "sys|" + cfg.bubbleKeepAlive + "|" + cfg.bubbleKeepAliveAllApps;
+                    if (isHotUpdate && fp.equals(lastAppliedConfigFingerprint)) return;
+                    lastAppliedConfigFingerprint = fp;
+                    bubbleKeepAliveHook.updateConfig(cfg.bubbleKeepAlive, cfg.bubbleKeepAliveAllApps);
+                    Log.i((isHotUpdate ? "SystemUI 气泡配置已热更新：" : "SystemUI 气泡远程配置已加载：")
+                            + "keepAlive=" + cfg.bubbleKeepAlive
+                            + " allApps=" + cfg.bubbleKeepAliveAllApps);
+                    return;
+                }
+                String fp = "app|" + cfg.moduleEnabled + "|" + cfg.layoutHook + "|" + cfg.viewHook
+                        + "|" + cfg.autoTranslate + "|" + cfg.dumpUntranslated + "|" + cfg.minLength
+                        + "|" + cfg.cacheVersion + "|" + cfg.engineSignature()
+                        + "|" + (cfg.customDict == null ? 0 : cfg.customDict.hashCode())
+                        + "|" + cfg.bubbleInlineFiles + "|" + cfg.bubbleInlineDiff;
+                if (isHotUpdate && fp.equals(lastAppliedConfigFingerprint)) return;
+                lastAppliedConfigFingerprint = fp;
                 translator.applyUserConfig(cfg, cachedExtDir);
+                bubbleInlinePagesHook.updateConfig(cfg.bubbleInlineFiles, cfg.bubbleInlineDiff);
                 Log.i((isHotUpdate ? "已实时热更新设置：" : "远程配置已加载：")
                         + "enabled=" + cfg.moduleEnabled
                         + " engine=" + cfg.engine
                         + " layoutHook=" + cfg.layoutHook
                         + " autoTranslate=" + cfg.autoTranslate
+                        + " inlineFiles=" + cfg.bubbleInlineFiles
+                        + " inlineDiff=" + cfg.bubbleInlineDiff
                         + " customDict=" + translator.getCustomCount());
             }
         } catch (Throwable t) {
@@ -244,6 +286,14 @@ public final class AgyZhModule extends XposedModule {
             }
         } catch (Throwable t) {
             Log.e("初始化外部目录失败", t);
+        }
+
+        // 独立安装气泡内原生文件/文件夹/Diff 叠层引擎（不影响汉化主链路）
+        try {
+            ClassLoader cl = appClassLoader != null ? appClassLoader : app.getClassLoader();
+            bubbleInlinePagesHook.install(this, cl, app);
+        } catch (Throwable t) {
+            Log.e("初始化气泡原生叠层失败", t);
         }
     }
 

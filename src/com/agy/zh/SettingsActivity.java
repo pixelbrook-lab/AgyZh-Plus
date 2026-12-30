@@ -38,12 +38,12 @@ import java.util.concurrent.Executors;
 import io.github.libxposed.service.XposedService;
 
 /**
- * 反重力汉化 (AgyZh) 原生设置界面：支持开关控制、多翻译 API 自定义、在线测试翻译、自定义词典与桌面图标显隐。
+ * 反重力汉化 Plus (AgyZh Plus) 原生设置界面：支持全界面汉化、多翻译 API、气泡防白屏与气泡内原地文件/Diff 增强。
  */
 public final class SettingsActivity extends Activity {
     private static final String TARGET_PKG = "com.google.android.apps.antigravity";
     private static final String TARGET_MAIN_ACTIVITY = "com.google.android.apps.antigravity.mobile.MobileMainActivity";
-    private static final String GITHUB_URL = "https://github.com/liuzhaoyu0409-cell/AgyZh";
+    private static final String GITHUB_URL = "https://github.com/pixelbrook-lab/AgyZh-Plus";
     private static final String LAUNCHER_ALIAS = "com.agy.zh.LauncherAlias";
 
     private static final String[] ENGINE_VALUES = {
@@ -111,6 +111,10 @@ public final class SettingsActivity extends Activity {
     private Switch swViewHook;
     private Switch swAutoTranslate;
     private Switch swDump;
+    private Switch swBubbleKeepAlive;
+    private Switch swBubbleKeepAliveAllApps;
+    private Switch swBubbleInlineFiles;
+    private Switch swBubbleInlineDiff;
     private Switch swHideLauncher;
 
     private Spinner spEngine;
@@ -307,6 +311,22 @@ public final class SettingsActivity extends Activity {
         swDump = addSwitchRow(swCard, "收集未翻译文本", "将漏译英文写入 Antigravity 外部目录 untranslated.txt", false);
         content.addView(swCard);
 
+        // 2.5 气泡增强（Plus）
+        content.addView(buildSectionTitle("气泡增强（Plus）"));
+        LinearLayout bubbleCard = createCard();
+        swBubbleKeepAlive = addSwitchRow(bubbleCard, "通知气泡防白屏与防强停销毁",
+                "拦截 SystemUI 清理后台强停气泡并自动复活失效 Intent（需在框架勾选「系统界面」）", true);
+        addDivider(bubbleCard);
+        swBubbleKeepAliveAllApps = addSwitchRow(bubbleCard, "防白屏对全部应用气泡生效",
+                "开启后保护所有第三方应用通知气泡；关闭后仅针对 Antigravity 气泡生效", true);
+        addDivider(bubbleCard);
+        swBubbleInlineFiles = addSwitchRow(bubbleCard, "气泡内原地打开文件夹与文件转发",
+                "在 Antigravity 气泡中点文件/文件夹直接弹出官方预览与转发页，不再跳全屏", true);
+        addDivider(bubbleCard);
+        swBubbleInlineDiff = addSwitchRow(bubbleCard, "气泡内原地打开代码变更（Diff）",
+                "在 Antigravity 气泡中点修改摘要直接弹出官方 Diff 页，侧滑返回回到原对话", true);
+        content.addView(bubbleCard);
+
         // 3. 翻译引擎与 API 自定义
         content.addView(buildSectionTitle("翻译引擎与自定义 API"));
         LinearLayout apiCard = createCard();
@@ -493,10 +513,12 @@ public final class SettingsActivity extends Activity {
 
         TextView aboutTv = new TextView(this);
         aboutTv.setText(
-                "内置官方精校词典：1,423 条（覆盖全界面与用量倒计时）\n"
-                + "实测机型：红米 K100 Pro Max / vivo X Fold5\n"
-                + "开源项目：github.com/liuzhaoyu0409-cell/AgyZh\n"
-                + "特别致谢：@NoxiousKoala1 提供图标设计与倒计时修复"
+                "本分支：反重力汉化 Plus (AgyZh Plus) v" + Prefs.VERSION_NAME + "\n"
+                + "内置精校词典：1,423 条 + 通知气泡防白屏 + 气泡原地文件/Diff 叠层\n"
+                + "作用域要求：同时勾选 Google Antigravity 与 系统界面（SystemUI）\n"
+                + "上游来源：基于 liuzhaoyu0409-cell/AgyZh v1.3.0 (MIT) 独立签名维护\n"
+                + "开源仓库：github.com/pixelbrook-lab/AgyZh-Plus\n"
+                + "特别致谢：上游作者及 @NoxiousKoala1 提供图标设计与倒计时修复"
         );
         aboutTv.setTextSize(12.5f);
         aboutTv.setTextColor(cTextSecondary);
@@ -539,7 +561,7 @@ public final class SettingsActivity extends Activity {
         info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText("反重力汉化 (AgyZh)  v" + Prefs.VERSION_NAME);
+        title.setText("反重力汉化 Plus  v" + Prefs.VERSION_NAME);
         title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(cTextPrimary);
@@ -590,6 +612,10 @@ public final class SettingsActivity extends Activity {
         swViewHook.setChecked(config.viewHook);
         swAutoTranslate.setChecked(config.autoTranslate);
         swDump.setChecked(config.dumpUntranslated);
+        swBubbleKeepAlive.setChecked(config.bubbleKeepAlive);
+        swBubbleKeepAliveAllApps.setChecked(config.bubbleKeepAliveAllApps);
+        swBubbleInlineFiles.setChecked(config.bubbleInlineFiles);
+        swBubbleInlineDiff.setChecked(config.bubbleInlineDiff);
 
         int idx = 0;
         for (int i = 0; i < ENGINE_VALUES.length; i++) {
@@ -688,6 +714,10 @@ public final class SettingsActivity extends Activity {
         c.viewHook = swViewHook.isChecked();
         c.autoTranslate = swAutoTranslate.isChecked();
         c.dumpUntranslated = swDump.isChecked();
+        c.bubbleKeepAlive = swBubbleKeepAlive.isChecked();
+        c.bubbleKeepAliveAllApps = swBubbleKeepAliveAllApps.isChecked();
+        c.bubbleInlineFiles = swBubbleInlineFiles.isChecked();
+        c.bubbleInlineDiff = swBubbleInlineDiff.isChecked();
         int pos = spEngine.getSelectedItemPosition();
         c.engine = (pos >= 0 && pos < ENGINE_VALUES.length) ? ENGINE_VALUES[pos] : Prefs.ENGINE_GOOGLE;
         c.apiUrl = etApiUrl.getText().toString().trim();
@@ -791,8 +821,8 @@ public final class SettingsActivity extends Activity {
         }
         if (showToast) {
             String msg = syncedRemote
-                    ? "已实时同步！无需重启，切回 Antigravity 立即生效"
-                    : "已保存到本地（请在 LSPosed 启用本模块并勾选 Antigravity 后重开本页）";
+                    ? "已实时同步！无需重启，切回 Antigravity 或气泡立即生效"
+                    : "已保存到本地（请在 LSPosed/Vector 启用并勾选 Antigravity 与系统界面后重开本页）";
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         }
     }
